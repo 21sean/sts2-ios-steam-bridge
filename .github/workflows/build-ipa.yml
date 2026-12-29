@@ -1,19 +1,11 @@
-# Builds the unsigned app from a clean checkout, with no secrets and no game files, for people with no Mac.
-# It runs only by hand (Actions > Build IPA > Run workflow) or when a tag named v* is pushed,
-# never on branch pushes or pull requests. A run by hand keeps the IPA as the run's artifact; a tag also publishes
-# it as a GitHub Release with an AltStore/SideStore source beside it. The scan must pass first, and only the IPA,
-# its icon and the source are uploaded: never logs or analysis/ folders.
-#
-# Install it with Sideloadly, AltStore or SideStore and your own Apple ID (README, "Install without a Mac").
+# Manual unsigned build. Upload only the checked launcher IPA.
 name: Build IPA
 
 on:
   workflow_dispatch:
-  push:
-    tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-ipa-${{ github.ref }}
@@ -24,12 +16,13 @@ jobs:
     # macOS 27 on Apple silicon. Each xcode-N image holds the Xcode N releases. tools/dependencies.json
     # names the one this checkout supports, and setup stops if DEVELOPER_DIR selects another.
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 50
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       # One bundle id per fork, so an update through AltStore or SideStore keeps the sign-in and the game.
       # Sideloaders may still change it to suit a free Apple ID; the app works under any id.
       BUNDLE_ID: io.github.${{ github.repository_owner }}.sts2mobile
+      STS2_APP_VERSION: "1.5.2"
       STS2_APP_BUILD: ${{ github.run_number }}
     defaults:
       run:
@@ -45,10 +38,7 @@ jobs:
         run: |
           mkdir -p .local .work/logs
           bundle="$(printf '%s' "$BUNDLE_ID" | tr '[:upper:]' '[:lower:]')"
-          printf '{\n  "bundle": "%s",\n  "team": ""\n}\n' "$bundle" > .local/signing.json
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            echo "STS2_APP_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-          fi
+          printf '{\n  "bundle": "%s",\n  "team": "",\n  "name": "STS2 Bridge"\n}\n' "$bundle" > .local/signing.json
           cat .local/signing.json
 
       - name: Check Xcode
@@ -98,33 +88,3 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-
-      - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          release=.work/release
-          mkdir -p "$release"
-          ipa="STS2Mobile-$STS2_APP_VERSION.ipa"
-          cp analysis/full-game-mono/FullGame.ipa "$release/$ipa"
-          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
-          tools/python/bin/python3 tools/make_altstore_source.py "$release/$ipa" \
-            --download-url "$base/$ipa" --icon-url "$base/icon.png" \
-            --website "https://github.com/$GITHUB_REPOSITORY" \
-            --notes "Release $GITHUB_REF_NAME." \
-            --output "$release/altstore-source.json"
-          # The icon setup generates: the IPA's own icons are in Apple's altered PNG form.
-          cp src/STS2Mobile.FullGame/icon.png "$release/icon.png"
-          cat > "$release/notes.md" <<EOF
-          Unsigned IPA of STS2 Mobile $GITHUB_REF_NAME. It holds none of Slay the Spire 2: the app downloads the game from Steam after you sign in with an account that owns it.
-
-          Install it with your own Apple ID, from Windows or a Mac, with Sideloadly or AltStore, or add this source to AltStore or SideStore:
-
-          https://github.com/$GITHUB_REPOSITORY/releases/latest/download/altstore-source.json
-
-          See "Install without a Mac" in the README.
-          EOF
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "STS2 Mobile $GITHUB_REF_NAME" --notes-file "$release/notes.md" \
-            "$release/$ipa" "$release/icon.png" "$release/altstore-source.json"

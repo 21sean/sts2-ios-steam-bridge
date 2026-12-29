@@ -28,13 +28,15 @@ public sealed class BridgeClient : IAsyncDisposable
     public string? LastDisconnectReason { get; private set; }
     public event Action? Disconnected;
 
-    public static async Task<BridgeClient> ConnectAsync(Uri endpoint, string token, ulong expectedSteamId, CancellationToken ct = default)
+    public static async Task<BridgeClient> ConnectAsync(Uri endpoint, string token, ulong expectedSteamId,
+        CancellationToken ct = default, Func<string, IDisposable>? approveHost = null)
     {
         if (endpoint.Scheme != "wss" || endpoint.Port != 443 || endpoint.HostNameType != UriHostNameType.Dns || endpoint.UserInfo.Length != 0
             || endpoint.Query.Length != 0 || endpoint.Fragment.Length != 0 || endpoint.AbsolutePath != "/bridge")
             throw new ArgumentException("Use wss://<your-host>/bridge on port 443.", nameof(endpoint));
         if (token.Length < 32 || token.Contains('\r') || token.Contains('\n')) throw new ArgumentException("Invalid bridge token.", nameof(token));
         var socket = new ClientWebSocket();
+        socket.Options.CollectHttpResponseDetails = true;
         socket.Options.SetRequestHeader("Authorization", "Bearer " + token);
         socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
         socket.Options.KeepAliveTimeout = TimeSpan.FromSeconds(15);
@@ -45,7 +47,16 @@ public sealed class BridgeClient : IAsyncDisposable
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
             using var transport = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
             using var invoker = new HttpMessageInvoker(transport);
-            await socket.ConnectAsync(endpoint, invoker, timeout.Token);
+            // Only a validated endpoint reaches the phone's temporary DNS permission.
+            try
+            {
+                using var approval = approveHost?.Invoke(endpoint.IdnHost);
+                await socket.ConnectAsync(endpoint, invoker, timeout.Token);
+            }
+            catch (WebSocketException error) when (socket.HttpStatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                throw new InvalidOperationException("The server rejected the pairing token. Paste the entire token and try again.", error);
+            }
             timeout.CancelAfter(TimeSpan.FromSeconds(90));
             return await AttachAsync(socket, expectedSteamId, timeout.Token);
         }

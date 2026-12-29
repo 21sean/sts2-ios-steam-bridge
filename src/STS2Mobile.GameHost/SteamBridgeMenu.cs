@@ -122,18 +122,20 @@ public sealed partial class SteamBridgeMenu : CanvasLayer
             _status.Text = "Starting Steam on your server... This can take up to 90 seconds.";
             if (_client != null) { DetachMenuCallbacks(_client); await _client.DisposeAsync(); _client = null; }
             if (!Uri.TryCreate(_endpoint.Text.Trim(), UriKind.Absolute, out var endpoint)) throw new ArgumentException("Enter a valid server address.");
-            _client = await BridgeClient.ConnectAsync(endpoint, _token.Text.Trim(), RuntimeServices.GetLocalPlayerId(), connecting);
+            string token = _token.Text.Trim();
+            _client = await BridgeClient.ConnectAsync(endpoint, token, RuntimeServices.GetLocalPlayerId(), connecting, SteamBridgeAccess.Begin);
             _client.EventReceived += OnMenuEvent;
             _client.Disconnected += OnMenuDisconnected;
             Interlocked.Exchange(ref _serverDisconnected, 0);
             connecting.ThrowIfCancellationRequested();
-            SaveEndpoint(endpoint.AbsoluteUri, _token.Text.Trim());
+            SaveEndpoint(endpoint.AbsoluteUri, token);
             _status.Text = "Connected. Loading Steam friends and invitations...";
             RenderFriends(await _client.ExecuteAsync("friends", ct: connecting));
         }
         catch (Exception error)
         {
-            _status.Text = error is ArgumentException or InvalidOperationException ? error.Message : "Could not connect. Check the server address, pairing token and Tailscale connection.";
+            _status.Text = error is ArgumentException or InvalidOperationException ? error.Message :
+                $"Connection failed ({error.GetBaseException().GetType().Name}). Check the address and Tailscale connection.";
             GD.Print("Steam bridge connection: ", error.GetType().Name);
             if (_client != null) { DetachMenuCallbacks(_client); await _client.DisposeAsync(); _client = null; }
         }

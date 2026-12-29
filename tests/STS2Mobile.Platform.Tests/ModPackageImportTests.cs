@@ -322,6 +322,8 @@ public sealed class ModPackageImportTests : IDisposable
         Assert.True(File.Exists(Path.Combine(mods, "Mod", "cache.bin")));
 
         Import(Zip(("Mod.json", Manifest("Mod")), ("Mod.dll", [4]), ("settings.json", [5])), replace: true);
+        // Make the replacement newer even on filesystems that timestamp both writes in the same tick.
+        File.SetLastWriteTimeUtc(Path.Combine(Inputs, "Mod", "settings.json"), File.GetLastWriteTimeUtc(settings).AddSeconds(2));
         ModPackageImport.PublishMods(Inputs, mods);
         Assert.Equal(new byte[] { 5 }, File.ReadAllBytes(settings));
         Assert.Equal(new byte[] { 4 }, File.ReadAllBytes(Path.Combine(mods, "Mod", "Mod.dll")));

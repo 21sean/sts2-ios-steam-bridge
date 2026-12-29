@@ -57,6 +57,22 @@ public sealed class ProtocolTests
     [InlineData("wss://example.com/other")]
     [InlineData("wss://127.0.0.1/bridge")]
     [InlineData("wss://[::1]/bridge")]
-    public async Task PhoneRejectsUnsafeOrUnexpectedEndpointsBeforeConnecting(string endpoint) =>
-        await Assert.ThrowsAsync<ArgumentException>(() => BridgeClient.ConnectAsync(new Uri(endpoint), new string('t', 64), 71));
+    public async Task PhoneRejectsUnsafeOrUnexpectedEndpointsBeforeConnecting(string endpoint)
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => BridgeClient.ConnectAsync(new Uri(endpoint), new string('t', 64), 71,
+            approveHost: _ => throw new InvalidOperationException("An invalid endpoint reached the DNS approval step.")));
+    }
+
+    [Fact]
+    public async Task PhoneRequestsOnlyTheValidatedBridgeHostname()
+    {
+        string? approved = null;
+        await Assert.ThrowsAsync<OperationCanceledException>(() => BridgeClient.ConnectAsync(
+            new Uri("wss://Bridge.Example.test/bridge"), new string('t', 64), 71, approveHost: host =>
+            {
+                approved = host;
+                throw new OperationCanceledException();
+            }));
+        Assert.Equal("bridge.example.test", approved);
+    }
 }

@@ -10,6 +10,27 @@ public sealed class ModLaunchSettingsTests : IDisposable
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "mod-choice-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
+    public async Task BridgeAllowsOnlyTheChosenHostWhileConnecting()
+    {
+        const string host = "bridge.example.test";
+        ModLaunchSettings.Capture(_folder, "0");
+        Assert.False(SteamBridgeAccess.IsApprovedHost(host));
+        Assert.Throws<ArgumentException>(() => SteamBridgeAccess.Begin("127.0.0.1"));
+        using (SteamBridgeAccess.Begin(host))
+        {
+            Assert.True(await Task.Run(() => SteamBridgeAccess.IsApprovedHost("BRIDGE.example.test")));
+            Assert.False(SteamBridgeAccess.IsApprovedHost("other.example.test"));
+            Assert.False(SteamBridgeAccess.IsApprovedHost("sub.bridge.example.test"));
+            Assert.False(SteamBridgeAccess.IsApprovedHost("bridge.example.test.evil.test"));
+            Assert.Throws<InvalidOperationException>(() => SteamBridgeAccess.Begin("other.example.test"));
+        }
+        Assert.False(SteamBridgeAccess.IsApprovedHost(host));
+        ModLaunchSettings.Capture(_folder, "1");
+        try { Assert.Throws<InvalidOperationException>(() => SteamBridgeAccess.Begin(host)); }
+        finally { ModLaunchSettings.Capture(_folder, "0"); }
+    }
+
+    [Fact]
     public void MissingOrInvalidChoiceLeavesModsOff()
     {
         Assert.False(ModLaunchSettings.Read(_folder));
